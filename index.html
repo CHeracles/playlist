@@ -253,6 +253,7 @@ textarea{width:100%;min-height:180px;resize:vertical;line-height:1.7;font-size:1
     <div class="side-sec" id="sideSec">歌手</div>
     <div class="artists" id="artists"></div>
     <div class="side-status" id="saveInfo">标记自动保存在本机浏览器</div>
+    <div class="side-status" id="syncInfo" style="margin-top:-6px">☁️ 未连接多端同步</div>
     <div class="side-foot">
       <button data-act="export">导出备份</button>
       <button data-act="import">导入歌手包</button>
@@ -278,6 +279,7 @@ function loadStore(){
   if (!s || s.v !== 1) s = {v:1, marks:{}, custom:[]};
   s.marks = s.marks || {};
   s.custom = s.custom || [];
+  s.deleted = s.deleted || {};
   return s;
 }
 let store = loadStore();
@@ -289,6 +291,7 @@ function save(){
     if (el) el.textContent = '已自动保存 · ' + new Date().toLocaleTimeString('zh-CN', {hour:'2-digit', minute:'2-digit'});
   }
   catch(e){ if(canPersist){ canPersist = false; toast('浏览器禁用了本地存储，本次改动只在当前页面有效'); } }
+  schedulePush();
 }
 const keyOf = s => s.artist + '\u0001' + s.title;
 function stOf(s){
@@ -296,7 +299,7 @@ function stOf(s){
   return m ? {l:m.l|0, w:!!m.w} : {l:s.level|0, w:!!s.want};
 }
 function setSt(s, patch){
-  const cur = stOf(s), nxt = {l:(patch.l===undefined?cur.l:patch.l), w:(patch.w===undefined?cur.w:patch.w)};
+  const cur = stOf(s), nxt = {l:(patch.l===undefined?cur.l:patch.l), w:(patch.w===undefined?cur.w:patch.w), t:Date.now()};
   store.marks[keyOf(s)] = nxt; save();
 }
 
@@ -698,7 +701,7 @@ function renderAdd(){
       · 曲库来自你给的 Excel（795 条原始记录），并已联网核对补全：S.H.E 补《花都开好了》《独唱情歌》（Selina × Tank，按你的要求计入 S.H.E）；梁静茹补 EP《幸福的抉择 I Do?》（5 首）与《亲亲》第 12 首《序》；杨丞琳补《焚爱》《水墨如烟》，《芥兰》日期精确到 2026-09-22；吴青峰《马拉美的星期二》补全 12 首；苏打绿补早年单曲《小时候》《微光》《一起喔喔》《百日告别》《我赖你》《不甘寂寞》《安静在沸腾》《Tomorrow will be fine.》、与 PADA 合作 EP《SHADOW》中青峰参与演唱的〈不好〉、2024–2025 新单曲、《原汁原味》EP、复刻版 CD2 现场翻唱 35 首。<br>
       · 去重规则：同一首歌只留最原始版本（专辑/EP 优先于单曲，其次取最早发行；Live、重编、Demo、弦乐版、合唱版等一律并入主版本）。共合并 56 条。<br>
       · 仍缺：苏打绿「复刻版」另外 6 张（同名、小宇宙、无与伦比的美丽、陪我歌唱、你在烦恼什么、冬未了）的 CD2 翻唱曲目未核实到可靠曲目表，故未收录。<br>
-      · 标记只存在你这台设备的浏览器里（localStorage）。换设备就用「导出备份 JSON」→ 传到另一台 →「导入歌手包」合并，标记会跟着走。<br>
+      · 标记默认存在你这台设备的浏览器里（localStorage）。开了下面的「多端同步」后，会自动存到云端，手机电脑打开就是最新；没开同步时才需要用「导出备份 JSON」→ 传到另一台 →「导入歌手包」合并。<br>
       · 导入是合并，不会覆盖你已有的标记；同一首歌不会重复进来。
     </div>
     <div class="row2" style="margin-bottom:0">
@@ -706,6 +709,45 @@ function renderAdd(){
       <button class="btn" data-act="import">导入歌手包（合并）</button>
       <button class="btn" data-act="reset">重置所有标记</button>
     </div>
+  </div>
+  ${syncCardHtml()}`;
+}
+
+/* ---------------- 多端同步（GitHub Gist） ---------------- */
+function syncCardHtml(){
+  const on = !!(sync.token && sync.gistId);
+  const st = syncStateText();
+  if (!on){
+    return `<div class="card">
+      <h3>☁️ 多端同步（一次配置，手机电脑自动一致）</h3>
+      <div class="hint" style="margin-bottom:10px">
+        连接后：打开页面时自动拉取云端标记，每次改动 2 秒内自动上传。不用再导出/导入 json。<br>
+        数据存在你自己 GitHub 账号下的一个<b>私有 Gist</b> 里，别人看不到。
+      </div>
+      <div class="hint" style="margin-bottom:10px">
+        <b>第一步，拿一个令牌：</b>打开
+        <a href="https://github.com/settings/tokens/new?scopes=gist&description=playlist-studio" target="_blank" rel="noopener" style="color:#7fb0ff">github.com/settings/tokens/new</a>
+        （已带上 gist 权限和备注），页面往下拉点 <b>Generate token</b>，复制那串 <code>ghp_...</code>。<br>
+        <b>第二步，粘到下面：</b>点「连接」。如果另一台设备已经连过，同一个令牌会自动找到那份同步数据，直接合并。
+      </div>
+      <input type="password" id="syncToken" placeholder="粘贴 ghp_ 开头的令牌（只存在你这台设备的浏览器里）" style="width:100%">
+      <div class="row2" style="margin-bottom:0">
+        <button class="btn primary" data-act="syncconnect">连接并开始同步</button>
+      </div>
+      <div class="hint" style="margin-top:10px;color:#b98a4a">安全提示：令牌等于一把只开「Gist」这一扇门的钥匙，别截图发给别人；想撤销随时去 GitHub 删掉这个令牌。</div>
+    </div>`;
+  }
+  return `<div class="card">
+    <h3>☁️ 多端同步 · 已连接</h3>
+    <div class="kv"><span class="k">同步状态</span><span class="v">${esc(st)}</span></div>
+    <div class="kv"><span class="k">云端位置</span><span class="v">私有 Gist · …${esc(String(sync.gistId).slice(-6))}</span></div>
+    <div class="kv"><span class="k">本机标记数</span><span class="v">${Object.keys(store.marks).length} 条</span></div>
+    <div class="row2" style="margin-bottom:0;margin-top:12px">
+      <button class="btn primary" data-act="syncnow">立即同步</button>
+      <button class="btn" data-act="syncup">强制上传本机</button>
+      <button class="btn" data-act="syncoff">断开连接</button>
+    </div>
+    <div class="hint" style="margin-top:10px">规则：同一首歌以「最后修改的那次」为准。断开只是不再同步，本机标记不会丢。</div>
   </div>`;
 }
 
@@ -852,7 +894,8 @@ document.addEventListener('click', e=>{
       if (exists.indexOf(it.title)>=0){ skipped++; return; }
       exists.push(it.title);
       store.custom.push({artist:name, album:it.album, kind:it.kind, date:it.date, prec:it.date? (it.prec||'day') : 'year',
-        track:0, title:it.title, level:0, want:false, note:null});
+        track:0, title:it.title, level:0, want:false, note:null, t:Date.now()});
+      if (store.deleted) delete store.deleted[name + '\u0001' + it.title];
       added++;
     });
     save(); rebuild();
@@ -862,12 +905,19 @@ document.addEventListener('click', e=>{
   }
   if (act === 'delartist'){
     const a = el.dataset.a;
+    const now = Date.now();
+    store.deleted = store.deleted || {};
+    store.custom.filter(s=>s.artist===a).forEach(s=>{ store.deleted[s.artist + '\u0001' + s.title] = now; });
     store.custom = store.custom.filter(s=>s.artist!==a);
     Object.keys(store.marks).forEach(k=>{ if(k.indexOf(a+'\u0001')===0) delete store.marks[k]; });
     save(); rebuild();
     if (view.artist===a) view.artist='all';
     toast('已移除'); render(); return;
   }
+  if (act === 'syncconnect'){ connectSync(); return; }
+  if (act === 'syncnow'){ syncNow(false); return; }
+  if (act === 'syncup'){ forceUpload(); return; }
+  if (act === 'syncoff'){ disconnectSync(); return; }
   if (act === 'export'){ doExport(); return; }
   if (act === 'import'){ doImport(); return; }
   if (act === 'reset'){
@@ -901,9 +951,168 @@ document.addEventListener('keydown', e=>{
   }
 });
 
-/* ---------------- 备份 ---------------- */
+/* ---------------- 多端同步引擎 ---------------- */
+const LS_SYNC = 'playlistStudio.sync.v1';
+const SYNC_DESC = 'playlist-studio-sync';
+const SYNC_FILE = 'playlist-marks.json';
+let sync = (function(){
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(LS_SYNC) || 'null'); } catch(e){}
+  if (!s || typeof s !== 'object') s = {};
+  return {token:s.token||'', gistId:s.gistId||'', lastSync:s.lastSync||0, lastErr:s.lastErr||'', enabled:!!s.enabled};
+})();
+let syncing = false, pushTimer = null;
+
+function saveSync(){
+  try { localStorage.setItem(LS_SYNC, JSON.stringify(sync)); } catch(e){}
+  paintSyncInfo();
+}
+function fmtTime(ts){
+  if (!ts) return '还没同步过';
+  const d = new Date(ts);
+  return d.toLocaleString('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'});
+}
+function syncStateText(){
+  if (!sync.token || !sync.gistId) return '未连接';
+  if (syncing) return '同步中…';
+  if (sync.lastErr) return '上次出错：' + sync.lastErr;
+  return '上次同步 ' + fmtTime(sync.lastSync);
+}
+function paintSyncInfo(){
+  const el = document.getElementById('syncInfo');
+  if (!el) return;
+  if (!sync.token || !sync.gistId){ el.textContent = '☁️ 未连接多端同步'; return; }
+  el.textContent = (sync.lastErr ? '☁️ 同步出错' : '☁️ 已同步 ' + fmtTime(sync.lastSync));
+}
+function ghHeaders(){
+  return {'Authorization':'Bearer ' + sync.token,
+          'Accept':'application/vnd.github+json',
+          'Content-Type':'application/json'};
+}
+async function gh(method, path, body){
+  const res = await fetch('https://api.github.com' + path, {
+    method, headers: ghHeaders(), body: body ? JSON.stringify(body) : undefined
+  });
+  const txt = await res.text();
+  let js = null; try { js = JSON.parse(txt); } catch(e){}
+  if (!res.ok) throw new Error((js && js.message) || ('HTTP ' + res.status));
+  return js;
+}
+function localPayload(){
+  return {app:'playlist-studio', v:2, savedAt:new Date().toISOString(),
+          marks:store.marks, custom:store.custom, deleted:store.deleted || {}};
+}
+function mergeRemote(remote){
+  let changed = false;
+  const rm = remote.marks || {}, rd = remote.deleted || {}, rc = remote.custom || [];
+  Object.keys(rm).forEach(k=>{
+    const a = store.marks[k], b = rm[k];
+    if (!a || (b.t || 0) > (a.t || 0)){ store.marks[k] = b; changed = true; }
+  });
+  store.deleted = store.deleted || {};
+  Object.keys(rd).forEach(k=>{
+    if (rd[k] > (store.deleted[k] || 0)){ store.deleted[k] = rd[k]; changed = true; }
+  });
+  const idx = new Map(store.custom.map((s,i)=>[s.artist + '\u0001' + s.title, i]));
+  rc.forEach(s=>{
+    const k = s.artist + '\u0001' + s.title;
+    if (idx.has(k)){
+      const i = idx.get(k);
+      if ((s.t || 0) > (store.custom[i].t || 0)){ store.custom[i] = s; changed = true; }
+    } else {
+      store.custom.push(s); idx.set(k, store.custom.length - 1); changed = true;
+    }
+  });
+  const before = store.custom.length;
+  store.custom = store.custom.filter(s=>{
+    const k = s.artist + '\u0001' + s.title;
+    const d = store.deleted[k] || 0;
+    return !(d && d >= (s.t || 0));
+  });
+  if (store.custom.length !== before) changed = true;
+  if (changed){ rebuild(); save(); render(); }
+  return changed;
+}
+async function syncPull(){
+  const g = await gh('GET', '/gists/' + sync.gistId);
+  const files = g.files || {};
+  const f = files[SYNC_FILE] || files[Object.keys(files)[0]];
+  if (!f) return false;
+  let content = f.content;
+  if (f.truncated && f.raw_url) content = await (await fetch(f.raw_url)).text();
+  if (!content) return false;
+  return mergeRemote(JSON.parse(content));
+}
+async function syncPush(){
+  const files = {}; files[SYNC_FILE] = {content: JSON.stringify(localPayload())};
+  if (!sync.gistId){
+    const g = await gh('POST', '/gists', {description:SYNC_DESC, public:false, files});
+    sync.gistId = g.id;
+  } else {
+    await gh('PATCH', '/gists/' + sync.gistId, {description:SYNC_DESC, files});
+  }
+}
+async function syncNow(quiet){
+  if (!sync.token || !sync.gistId) { if(!quiet) toast('先连接同步'); return; }
+  if (syncing) return;
+  syncing = true; paintSyncInfo(); if (view.tab==='add') render();
+  try {
+    await syncPull();
+    await syncPush();
+    sync.lastSync = Date.now(); sync.lastErr = ''; saveSync();
+    if (!quiet) toast('已同步 · ' + fmtTime(sync.lastSync));
+  } catch(e){
+    sync.lastErr = (e && e.message) || '网络错误'; saveSync();
+    if (!quiet) toast('同步失败：' + sync.lastErr);
+  } finally {
+    syncing = false; saveSync();
+    if (view.tab === 'add') render();
+  }
+}
+function schedulePush(){
+  if (!sync.enabled || !sync.token || !sync.gistId || syncing) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(()=>{ syncNow(true); }, 1600);
+}
+function syncToken(){ return (document.getElementById('syncToken')||{}).value || ''; }
+async function connectSync(){
+  const t = syncToken().trim();
+  if (!t) return toast('先粘贴令牌');
+  sync.token = t; sync.lastErr = ''; saveSync();
+  toast('正在验证令牌…');
+  try {
+    let found = null;
+    for (let p = 1; p <= 3; p++){
+      const list = await gh('GET', '/gists?per_page=100&page=' + p);
+      if (!Array.isArray(list)) break;
+      found = list.find(g => g.description === SYNC_DESC);
+      if (found || list.length < 100) break;
+    }
+    if (found){ sync.gistId = found.id; await syncPull(); }
+    else { sync.gistId = ''; }
+    await syncPush();
+    sync.enabled = true; sync.lastSync = Date.now(); sync.lastErr = ''; saveSync();
+    toast('已连接，开始自动同步');
+  } catch(e){
+    sync.enabled = false; sync.lastErr = (e && e.message) || '验证失败'; sync.token = ''; saveSync();
+    toast('连接失败：' + sync.lastErr);
+  }
+  render();
+}
+async function forceUpload(){
+  if (!window.confirm('把本机标记整体上传并覆盖云端？另一台设备上更新的标记会被盖掉。')) return;
+  syncing = true;
+  try { await syncPush(); sync.lastSync = Date.now(); sync.lastErr = ''; toast('已上传到云端'); }
+  catch(e){ sync.lastErr = (e && e.message) || '上传失败'; toast('上传失败：' + sync.lastErr); }
+  syncing = false; saveSync(); render();
+}
+function disconnectSync(){
+  if (!window.confirm('断开同步？本机标记不会丢，只是不再自动同步。')) return;
+  sync = {token:'', gistId:'', lastSync:0, lastErr:'', enabled:false};
+  saveSync(); toast('已断开同步'); render();
+}
 function doExport(){
-  const payload = {app:'playlist-studio', v:1, savedAt:new Date().toISOString(), marks:store.marks, custom:store.custom};
+  const payload = {app:'playlist-studio', v:1, savedAt:new Date().toISOString(), marks:store.marks, custom:store.custom, deleted:store.deleted||{}};
   const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -934,6 +1143,12 @@ function doImport(){
           if (!exist.has(k)) { store.custom.push(s); exist.add(k); added++; }
         });
         Object.keys(marks).forEach(k => { if (!(k in store.marks)) store.marks[k] = marks[k]; });
+        const del = d.deleted || {};
+        store.deleted = store.deleted || {};
+        Object.keys(del).forEach(k => { if (del[k] > (store.deleted[k]||0)) store.deleted[k] = del[k]; });
+        const before2 = store.custom.length;
+        store.custom = store.custom.filter(s => !((store.deleted[s.artist + '\u0001' + s.title]||0) >= (s.t||0)));
+        if (store.custom.length !== before2) added -= (before2 - store.custom.length);
         save(); rebuild(); render();
         toast('已合并 ' + added + ' 首新歌');
       } catch(err){ toast('文件解析失败'); }
@@ -946,6 +1161,8 @@ function doImport(){
 /* ---------------- 启动 ---------------- */
 rebuild();
 render();
+paintSyncInfo();
+if (sync.enabled && sync.token && sync.gistId){ setTimeout(()=>{ syncNow(true); }, 600); }
 window.addEventListener('beforeunload', ()=>{ save(); });
 </script>
 </body>
