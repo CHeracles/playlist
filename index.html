@@ -22,7 +22,7 @@
   --radius:14px;
 }
 *{box-sizing:border-box}
-html,body{height:100%}
+html,body{height:100%;overflow-x:hidden;max-width:100%}
 body{
   margin:0; color:var(--txt);
   font:14px/1.55 "PingFang SC","Microsoft YaHei","Hiragino Sans GB",system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -73,7 +73,7 @@ nav button i{font-style:normal;font-size:14px;opacity:.9;width:16px;text-align:c
 .side-foot button:hover{color:#fff;border-color:#3a4356}
 
 /* ---------------- 主区 ---------------- */
-main{overflow:auto;padding:24px 28px 60px;min-height:0}
+main{overflow-y:auto;overflow-x:hidden;padding:24px 28px 60px;min-height:0}
 main::-webkit-scrollbar{width:9px}
 main::-webkit-scrollbar-thumb{background:#2b3242;border-radius:9px}
 h1{font-size:19px;margin:0 0 4px;font-weight:600;letter-spacing:.3px}
@@ -105,8 +105,9 @@ input[type=text]:focus,textarea:focus{border-color:#3d4a63}
 }
 .album-head:hover{background:var(--panel2);border-color:#313a4b}
 .album-head .caret{color:var(--dim2);font-size:11px;width:10px;flex:0 0 10px}
-.album-head .nm{font-weight:600;font-size:13.5px;color:#eef1f8;flex:0 0 auto}
-.album-head .meta{color:var(--dim2);font-size:11.5px;white-space:nowrap}
+.album-head .nm{font-weight:600;font-size:13.5px;color:#eef1f8;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.album-head .meta{color:var(--dim2);font-size:11.5px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+.album-head .cnt{color:var(--dim2);font-size:11.5px;flex:0 0 auto;white-space:nowrap}
 .badge{font-size:10px;padding:1.5px 7px;border-radius:6px;border:1px solid var(--line);color:var(--dim);flex:0 0 auto}
 .badge.b-album{color:#a9b3c6;border-color:#394354}
 .badge.b-ep{color:#b48cff;border-color:rgba(180,140,255,.4)}
@@ -240,8 +241,13 @@ textarea{width:100%;min-height:180px;resize:vertical;line-height:1.7;font-size:1
   .toolbar{gap:8px}
   .search{min-width:120px}
   .album-head{padding:8px 10px;gap:7px}
-  .album-head .meta{font-size:11px}
+  .album-head .nm{flex-shrink:1}
+  .album-head .meta{font-size:11px;flex-shrink:8}
   .hd-stats{display:none}
+}
+/* 手机窄屏：专辑头只留 歌手，日期让位给专辑名 */
+@media (max-width:560px){
+  .album-head .m-date{display:none}
 }
 </style>
 </head>
@@ -446,13 +452,18 @@ function libBodyHtml(){
       const songs = g.loose
         ? g.songs.slice().sort((a,b)=>(a.date||'').localeCompare(b.date||''))
         : g.songs.slice().sort((a,b)=>(a.track||0)-(b.track||0));
-      const dateTxt = g.loose ? (g.songs.length + ' 首') : (yearLabel(g) + ' · ' + g.songs.length + ' 首');
+      const dateTxt = g.loose ? '' : yearLabel(g);
+      const cntTxt = g.songs.length + ' 首';
+      const hasArt = view.artist==='all' && !!g.artist;
+      const metaHtml = (hasArt ? `<span class="m-art">${esc(g.artist)}</span>` : '')
+        + (dateTxt ? `<span class="m-date">${hasArt?' · ':''}${dateTxt}</span>` : '');
       return `<div class="album">
         <div class="album-head" data-act="fold" data-key="${esc(g.key)}">
           <span class="caret">${collapsed?'▸':'▾'}</span>
           ${g.name ? `<span class="nm">${esc(g.name)}</span>` : ''}
           <span class="badge b-${g.kind||'album'}">${KIND[g.kind]||'专辑'}</span>
-          <span class="meta">${view.artist==='all'?esc(g.artist)+' · ':''}${dateTxt}</span>
+          <span class="meta">${metaHtml}</span>
+          <span class="cnt">${cntTxt}</span>
           <span class="spacer"></span>
           <span class="meta hd-stats">${cc.can?'<span style="color:var(--can)">'+cc.can+' 能唱</span>':''}${cc.imp?' · <span style="color:var(--imp)">'+cc.imp+' 有印象</span>':''}${cc.want?' · <span style="color:var(--want)">'+cc.want+' 想学</span>':''}</span>
         </div>
@@ -710,6 +721,16 @@ function renderAdd(){
       <button class="btn" data-act="reset">重置所有标记</button>
     </div>
   </div>
+  <div class="card">
+    <h3>更新工作台版本</h3>
+    <div class="hint" style="margin-bottom:10px">
+      我改完代码会给你一个新的 html 文件。点下面按钮直达 GitHub 上传页，把文件重命名为 <code>index.html</code> 后拖进去覆盖、点 Commit，线上就是新版；图标等其余文件不用动。
+    </div>
+    <div class="row2" style="margin-bottom:0">
+      <a class="btn primary" href="https://github.com/CHERacles/playlist/upload/main" target="_blank" rel="noopener" style="display:inline-block;text-align:center">打开 GitHub 上传页</a>
+      <a class="btn ghost" href="https://cheracles.github.io/playlist/" target="_blank" rel="noopener" style="display:inline-block;text-align:center">打开线上版</a>
+    </div>
+  </div>
   ${syncCardHtml()}`;
 }
 
@@ -798,6 +819,7 @@ function kindOf(album, hint){
 }
 
 /* ---------------- 主渲染 ---------------- */
+let wantScroll = null;   // null = 保持当前滚动位置；数字 = 渲染后跳到这里
 function render(){
   renderNav();
   const m = document.getElementById('main');
@@ -807,9 +829,13 @@ function render(){
   else if (view.tab==='rec') html = renderRec();
   else if (view.tab==='taste') html = renderTaste();
   else html = renderAdd();
-  const scroll = m.scrollTop;
+  let target = (wantScroll!==null) ? wantScroll : m.scrollTop;
+  const prevTab = render.lastTab;
+  if (prevTab && prevTab !== view.tab) target = 0;   // 换页回顶部
+  render.lastTab = view.tab;
   m.innerHTML = html;
-  m.scrollTop = (view.tab==='library') ? 0 : scroll;
+  m.scrollTop = target;
+  wantScroll = null;
 }
 
 /* ---------------- 事件 ---------------- */
@@ -818,10 +844,22 @@ document.addEventListener('click', e=>{
   if (!el) return;
   const act = el.dataset.act;
 
-  if (act === 'tab'){ view.tab = el.dataset.k; render(); return; }
-  if (act === 'artist'){ view.artist = el.dataset.a; view.tab = 'library'; render(); return; }
-  if (act === 'filt'){ view.filt = el.dataset.f; render(); return; }
-  if (act === 'fold'){ const k = el.dataset.key; view.collapsed[k] = !view.collapsed[k]; render(); return; }
+  if (act === 'tab'){ view.tab = el.dataset.k; wantScroll = 0; render(); return; }
+  if (act === 'artist'){ view.artist = el.dataset.a; view.tab = 'library'; wantScroll = 0; render(); return; }
+  if (act === 'filt'){ view.filt = el.dataset.f; wantScroll = 0; render(); return; }
+  if (act === 'fold'){
+    const k = el.dataset.key;
+    const m = document.getElementById('main');
+    const baseTop = el.getBoundingClientRect().top;
+    view.collapsed[k] = !view.collapsed[k];
+    render();
+    const nh = [...m.querySelectorAll('.album-head')].find(x=>x.dataset.key===k);
+    if (nh){
+      const delta = nh.getBoundingClientRect().top - baseTop;
+      if (delta) m.scrollTop = m.scrollTop + delta;   // 让专辑头停在原来的位置
+    }
+    return;
+  }
   if (act === 'cyc'){
     const s = SONGS.find(x=>String(x.id)===el.dataset.k);
     if (!s) return;
@@ -940,12 +978,12 @@ document.addEventListener('input', e=>{
   }
 });
 document.addEventListener('change', e=>{
-  if (e.target.id === 'sort'){ view.sort = e.target.value; render(); }
-  if (e.target.id === 'artistSel'){ view.artist = e.target.value; render(); }
+  if (e.target.id === 'sort'){ view.sort = e.target.value; wantScroll = 0; render(); }
+  if (e.target.id === 'artistSel'){ view.artist = e.target.value; wantScroll = 0; render(); }
   if (e.target.id === 'randArtist'){ rand.artist = e.target.value; rand.cur = null; render(); }
 });
 document.addEventListener('keydown', e=>{
-  if (e.key === 'Escape' && view.q){ view.q=''; render(); }
+  if (e.key === 'Escape' && view.q){ view.q=''; wantScroll = 0; render(); }
   if (e.key === '/' && view.tab==='library' && document.activeElement.tagName!=='INPUT' && document.activeElement.tagName!=='TEXTAREA'){
     e.preventDefault(); const q=document.getElementById('q'); if(q) q.focus();
   }
@@ -1163,6 +1201,16 @@ rebuild();
 render();
 paintSyncInfo();
 if (sync.enabled && sync.token && sync.gistId){ setTimeout(()=>{ syncNow(true); }, 600); }
+let lastWake = 0;
+function wakeSync(){
+  if (!sync.enabled || !sync.token || !sync.gistId) return;
+  const now = Date.now();
+  if (now - lastWake < 15000) return;
+  lastWake = now;
+  syncNow(true);
+}
+document.addEventListener('visibilitychange', ()=>{ if (!document.hidden) wakeSync(); });
+window.addEventListener('focus', wakeSync);
 window.addEventListener('beforeunload', ()=>{ save(); });
 </script>
 </body>
